@@ -66,7 +66,6 @@ public final class Job extends Service {
     File[] files = base(c).listFiles();
     if (files == null) return;
     for (File d : files) {
-      File f = new File(d, "capture.part");
       try {
         Session.salvage(d);
       } catch (IOException e) {

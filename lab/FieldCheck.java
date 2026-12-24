@@ -51,6 +51,22 @@ public final class FieldCheck {
         for (double gain : new double[] {1, .25, .0625}) replay(new File(arg), gain);
       return;
     }
+    Monitor quiet = new Monitor();
+    byte[] noise = new byte[9600];
+    int flag = 0;
+    for (int i = 0; i < 30; i++) {
+      Arrays.fill(noise, (byte) 0);
+      // A nearly silent 48 kHz buffer with a small DC offset and two louder transient blocks.
+      for (int j = 0; j < noise.length; j += 2) noise[j] = (byte) (i == 7 || i == 21 ? 40 : 8);
+      flag = quiet.accept(noise, noise.length, 48000, false);
+      if (i < 29) require(flag != 2, "early silence");
+    }
+    require(flag == 2, "low-level signal with transients was not flagged");
+    Arrays.fill(noise, (byte) 24);
+    require(
+        quiet.accept(noise, noise.length, 48000, false) != 2, "false silence on return of audio");
+    System.out.println(
+        "PASS  low input with two transients | minimum quiet duration | immediate exit");
     File d = Files.createTempDirectory("clearrec-check").toFile();
     File part = new File(d, "capture.part"), src = new File(d, "original.wav");
     try {

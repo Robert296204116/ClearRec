@@ -4,6 +4,8 @@ package org.clearrec;
 final class Monitor {
   final double[] re = new double[Engine.N], im = new double[Engine.N];
   int hot, quiet, line, wide;
+  private final boolean[] silent = new boolean[30];
+  private int quietCursor, observed;
   // Track two seconds of level variation even when automatic gain hides clipping.
   final double[] envelope = new double[20];
   final double[] sorted = new double[20];
@@ -36,7 +38,12 @@ final class Monitor {
     cursor = (cursor + 1) % envelope.length;
     filled = Math.min(filled + 1, envelope.length);
     hot = clipped > size * .001 || rms > .19 ? hot + 1 : 0;
-    quiet = peak <= 3 ? quiet + 1 : 0;
+    // A few ADC counts or an isolated click must not hide three seconds of near-silence.
+    if (silent[quietCursor]) quiet--;
+    silent[quietCursor] = rms < .00030;
+    if (silent[quietCursor]) quiet++;
+    quietCursor = (quietCursor + 1) % silent.length;
+    observed = Math.min(observed + 1, silent.length);
     // Inspect native PCM. Naive decimation folds high frequencies into the voice band.
     boolean repeated = false;
     if (size / 2 >= Engine.N) {
@@ -71,7 +78,7 @@ final class Monitor {
       wide = flatness > .42 && rms > .045 ? wide + 1 : 0;
     }
     if (muted) return 1;
-    if (quiet >= 30) return 2;
+    if (observed == silent.length && quiet >= 28 && rms < .00030) return 2;
     if (hot >= 12) return 3;
     if (line >= 15 || repeated) return 4;
     if (wide >= 22) return 5;

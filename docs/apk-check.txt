@@ -3,4 +3,4 @@ Signer #1 certificate SHA-256 digest: add7de1514126a3a6c17660137fca600d74eb14d57
 Signer #1 certificate SHA-1 digest: 4170d30673620ec28b663db66388cb26db552ac4
 Signer #1 certificate MD5 digest: a8c0d4f4b6933eba17649be4fccb507a
 PASS  signature | permissions | assets and credits | 4 ABIs | ZIP integrity
-271000ccab71f4abe1447f0aa9d2072d518b0f2280e0c8f8581a731006789051 ClearRec-0.4.0-alpha.apk
+a1745325beaf872949745d71f1f4583a3824f24cbccf92d6811c0d733ff62cb9 ClearRec-0.4.0-alpha.apk

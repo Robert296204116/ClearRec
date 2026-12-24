@@ -155,6 +155,7 @@ def record():
     tap("试听", 20)
     time.sleep(0.65)
     picture("player")
+    play_button = find("播放", 14)
     tap("定位回听")
     time.sleep(0.4)
     picture("timeline")
@@ -166,12 +167,9 @@ def record():
         for row in shell("dumpsys", "audio").splitlines()
     )
 
-    for package, txt, _, x, y in snapshot():
-        if package == PACKAGE and txt == "导出原声  ·  WAV":
-            shell("input", "tap", str(x), str(y))
-            break
-    else:
-        tap("导出原声  ·  WAV")
+    point(play_button)  # Pause at the same button before opening the system file picker.
+    time.sleep(0.4)
+    tap("导出原声  ·  WAV")
     outside("Save|保存|SAVE")
     time.sleep(2)
     files = shell("find", "/sdcard/Download", "-name", "ClearRec_*original.wav").splitlines()
@@ -214,6 +212,7 @@ def trial():
     find("播放", 20)
     d = latest()
     rate, x = read(io.BytesIO(fetch(d + "/original.wav")))
+    print("Trial amplitude", int(np.max(np.abs(x))), round(np.std(x), 3))
     assert len(x) == rate * 5
     events = fetch(d + "/events.csv").decode()
     print("Silent test events", events[:110])

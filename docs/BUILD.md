@@ -5,7 +5,7 @@
 | 检查 | 结果 |
 |---|---|
 | 发布文件 | ClearRec-0.4.0-alpha.apk，28,821,268 字节 |
-| APK SHA-256 | `271000ccab71f4abe1447f0aa9d2072d518b0f2280e0c8f8581a731006789051` |
+| APK SHA-256 | `a1745325beaf872949745d71f1f4583a3824f24cbccf92d6811c0d733ff62cb9` |
 | 测试签名证书 SHA-256 | `add7de1514126a3a6c17660137fca600d74eb14d57ba998ad19b8344bbefa7b6` |
 | 应用 ID | org.clearrec.offline |
 | v2 与 v3 签名 | apksigner 验证通过 |

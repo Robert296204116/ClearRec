@@ -17,7 +17,7 @@
 <p>
   <img src="docs/home.png" width="30%" alt="谈话前，试录五秒并查看可录时间">
   <img src="docs/live.png" width="30%" alt="谈话中，标记重点和发现静音">
-  <img src="docs/notification.png" width="30%" alt="锁屏唤醒后，在通知栏标记重点和结束录音">
+  <img src="docs/timeline.png" width="30%" alt="谈话后，选择重点和收音提醒回听">
 </p>
 
 ## 一场谈话里怎么用

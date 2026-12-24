@@ -345,7 +345,7 @@ public final class Main extends Activity {
                         : (Job.warnings > 0
                             ? "已记录 " + Job.warnings + " 处收音提醒，结束后可定位回听"
                             : "说到重点时点一下，回听时会从标记前 5 秒开始。"));
-            banner.setText(msg);
+            update(banner, msg);
             banner.setVisibility(View.VISIBLE);
           }
           long nowMs = SystemClock.elapsedRealtime();
@@ -375,8 +375,9 @@ public final class Main extends Activity {
                       + (notificationsEnabled() ? "" : "\n通知关闭时，需返回应用结束录音。"));
             }
           }
-          clock.setText(m == 2 ? Job.progress + "%" : time(m == 0 ? 0 : Job.elapsed));
-          sub.setText(
+          update(clock, m == 2 ? Job.progress + "%" : time(m == 0 ? 0 : Job.elapsed));
+          update(
+              sub,
               m == 0
                   ? (saveOnly() ? "可锁屏录音  ·  先存原声，按需增强" : "可锁屏录音  ·  原声保留，自动增强")
                   : m == 1 && Job.probe && Job.alarm == 0 ? "请说一句话，检查是否听得清" : Job.status);
@@ -386,12 +387,16 @@ public final class Main extends Activity {
           if (media != null && !dragging) {
             int now = media.getCurrentPosition();
             seek.setProgress(now);
-            position.setText(time(now) + "   /   " + time(media.getDuration()));
+            update(position, time(now) + "   /   " + time(media.getDuration()));
             if (!media.isPlaying()) play.setText("播放");
           }
           h.postDelayed(this, 140);
         }
       };
+
+  private static void update(TextView view, String value) {
+    if (!value.contentEquals(view.getText())) view.setText(value);
+  }
 
   void primary() {
     if (Job.mode == 1) {
