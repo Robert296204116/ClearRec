@@ -92,28 +92,29 @@ def snapshot():
     raise AssertionError(msg[:300])
 
 
-def notification(label):
+def notification_controls():
     shell('cmd','statusbar','expand-notifications')
-    time.sleep(.8)
-    for i in range(4):
-        rows=[r for r in snapshot() if r[0]=='com.android.systemui']
-        picture("notice"+str(i))
-        print('Panel',[(r[1],r[2]) for r in rows][-18:])
-        for _,txt,desc,x,y in rows:
-            if label in txt:
+    time.sleep(1)
+    for i in range(5):
+        rows=snapshot()
+        positions={txt:(x,y) for pkg,txt,desc,x,y in rows if pkg=='com.android.systemui'}
+        if '标记重点' in positions and '完成录音' in positions:
+            picture('notification')
+            for text in ['标记重点','完成录音']:
+                x,y=positions[text]
                 shell('input','tap',str(x),str(y))
-                time.sleep(.5)
-                shell('cmd','statusbar','collapse')
-                time.sleep(.7)
-                return
-        for _,txt,desc,x,y in rows:
-            if "expand" in desc.lower() and y>220:
+                time.sleep(1.1)
+            shell('cmd','statusbar','collapse')
+            time.sleep(.6)
+            return
+        for pkg,txt,desc,x,y in rows:
+            if pkg=='com.android.systemui' and "expand" in desc.lower() and y>220:
                 shell('input','tap',str(x),str(y))
                 break
         else:
-            shell('input','swipe','360','260','360','500','450')
-        time.sleep(.7)
-    raise AssertionError(label)
+            shell('cmd','statusbar','expand-notifications')
+        time.sleep(1)
+    raise AssertionError(rows[-15:])
 
 
 def record():
@@ -122,6 +123,11 @@ def record():
     picture("home")
     tap('●   开始录音')
     time.sleep(2)
+    if os.environ['INPUT']=='pulse':
+        adb('emu','avd','hostmicoff')
+        time.sleep(1)
+        adb('emu','avd','hostmicon')
+        print(subprocess.getoutput("pactl list short sources; pactl list short sink-inputs; pactl list source-outputs | head -18"))
     d = latest()
     tap("标记重点", 15)
     time.sleep(1)
@@ -144,12 +150,12 @@ def record():
     shell('input', 'keyevent', '82')
     time.sleep(1)
     sample=np.frombuffer(fetch(d+'/capture.part')[44:c],'<i2').astype(float)
+    print('windows', [round(np.std(sample[p:p+48000]),1) for p in range(0,len(sample),48000)])
     print('Voice at capture',np.max(abs(sample)), 'match',max(match(resample_poly(sample,16000,48000))))
     if os.environ['INPUT']=='pulse':
         print(subprocess.getoutput("pactl list short sources; pactl list short source-outputs; pactl list short sink-inputs"))
         print("\n".join(ln for ln in shell('dumpsys','media.audio_flinger').splitlines() if "input" in ln.lower() or "Record" in ln)[-2300:])
-    notification('标记重点')
-    notification('完成录音')
+    notification_controls()
     launch()
     find('●   开始录音', 20)
     raw = fetch(d+'/original.wav')
@@ -170,13 +176,21 @@ def record():
     assert sum(s.endswith(',0') for s in events)==2
     print('PASS  %s in background and screen off | mark from app and notification | stop from notification' % os.environ['INPUT'])
     tap('试听', 20)
+    time.sleep(.65)
     picture('player')
     tap('定位回听')
+    time.sleep(.4)
     picture('timeline')
     outside('.*重点',package=PACKAGE)
     time.sleep(.45)
-    assert 'state:started' in shell('dumpsys','audio').replace('state: ', 'state:')
-    tap('导出原声  ·  WAV')
+    pid=shell('pidof',PACKAGE)
+    assert pid and any('/'+pid in row and 'state:started' in row.replace('state: ','state:') for row in shell('dumpsys','audio').splitlines())
+
+    for package,txt,_,x,y in snapshot():
+        if package==PACKAGE and txt=='导出原声  ·  WAV':
+            shell('input','tap',str(x),str(y))
+            break
+    else: tap('导出原声  ·  WAV')
     outside('Save|保存|SAVE')
     time.sleep(2)
     files = shell('find','/sdcard/Download','-name','ClearRec_*original.wav').splitlines()
@@ -233,9 +247,12 @@ if __name__=='__main__':
     assert shell('getprop','ro.boot.qemu')=='1' or shell('getprop','ro.kernel.qemu')=='1'
     assert shell('id','-u')=='0'
     shell('pm','grant',PACKAGE,'android.permission.RECORD_AUDIO')
-    shell('pm','grant',PACKAGE,'android.permission.POST_NOTIFICATIONS')
+    if int(shell('getprop','ro.build.version.sdk'))>=33: shell('pm','grant',PACKAGE,'android.permission.POST_NOTIFICATIONS')
     if os.environ['INPUT']=='pulse':
-        stream=subprocess.Popen(['bash','-c','while true; do paplay -d fixture lab/speech.wav; done'])
+        with wave.open('lab/speech.wav','rb') as src, wave.open('build/loop.wav','wb') as dst:
+            dst.setparams(src.getparams())
+            dst.writeframes(src.readframes(src.getnframes())*55)
+        stream=subprocess.Popen(['paplay','--device=fixture','build/loop.wav'])
         time.sleep(1)
     record()
     if os.environ['INPUT']=='pulse':

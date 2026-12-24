@@ -13,7 +13,12 @@ jobs:
       fail-fast: false
       matrix:
         input: [silent, pulse]
+        api: [35]
+        include:
+          - input: pulse
+            api: 30
     env:
+      API: ${{ matrix.api }}
       INPUT: ${{ matrix.input }}
     timeout-minutes: 12
     steps:
@@ -43,13 +48,13 @@ jobs:
           set -euo pipefail
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
           sudo setfacl -m "u:$(id -un):rw" /dev/kvm
-          image="system-images;android-35;default;x86_64"
+          image="system-images;android-$API;default;x86_64"
           sdkmanager "$image" "emulator" "platform-tools" > "$RUNNER_TEMP/sdk.log"
           export ANDROID_AVD_HOME="$RUNNER_TEMP/avds"
           mkdir -p "$ANDROID_AVD_HOME/test.avd"
-          test -d "$ANDROID_HOME/system-images/android-35/default/x86_64"
-          printf 'avd.ini.encoding=UTF-8\npath=%s/test.avd\ntarget=android-35\n' "$ANDROID_AVD_HOME" > "$ANDROID_AVD_HOME/test.ini"
-          cat > "$ANDROID_AVD_HOME/test.avd/config.ini" <<'EOF'
+          test -d "$ANDROID_HOME/system-images/android-$API/default/x86_64"
+          printf 'avd.ini.encoding=UTF-8\npath=%s/test.avd\ntarget=android-${{ matrix.api }}\n' "$ANDROID_AVD_HOME" > "$ANDROID_AVD_HOME/test.ini"
+          cat > "$ANDROID_AVD_HOME/test.avd/config.ini" <<EOF
           AvdId=test
           avd.ini.displayname=test
           abi.type=x86_64
@@ -65,7 +70,7 @@ jobs:
           hw.audioInput=yes
           hw.audioOutput=yes
           disk.dataPartition.size=2048M
-          image.sysdir.1=system-images/android-35/default/x86_64/
+          image.sysdir.1=system-images/android-$API/default/x86_64/
           tag.id=default
           tag.display=Default
           vm.heapSize=256
@@ -78,7 +83,7 @@ jobs:
             sudo apt-get -qq update >/dev/null
             sudo apt-get -qq install --no-install-recommends pulseaudio pulseaudio-utils xvfb libxkbcommon-x11-0 libxcb-cursor0 libxcb-xinerama0 libxcb-icccm4 libxcb-keysyms1 libxcb-render-util0 libgl1 libnss3 libnspr4 libxcomposite1 libxrandr2 libxtst6 libxdamage1 libgbm1 libasound2t64 libxshmfence1 >/dev/null
             pulseaudio --start --exit-idle-time=-1
-            pactl load-module module-null-sink sink_name=fixture rate=48000 channels=1
+            pactl load-module module-null-sink sink_name=fixture rate=44100 channels=2
             pactl set-default-source fixture.monitor
             export PULSE_SOURCE=fixture.monitor
             export QEMU_AUDIO_DRV=pa
@@ -130,6 +135,6 @@ jobs:
       - uses: actions/upload-artifact@v6
         if: always()
         with:
-          name: screens-${{ matrix.input }}
+          name: screens-${{ matrix.input }}${{ matrix.api }}
           path: build/screens/
           if-no-files-found: ignore
