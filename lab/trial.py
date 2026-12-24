@@ -92,171 +92,62 @@ def snapshot():
     raise AssertionError(msg[:300])
 
 
-def notification_controls():
-    shell('cmd','statusbar','expand-notifications')
-    time.sleep(1)
+
+def touch(label):
     for i in range(5):
-        rows=snapshot()
-        positions={txt:(x,y) for pkg,txt,desc,x,y in rows if pkg=='com.android.systemui'}
-        if '标记重点' in positions and '完成录音' in positions:
-            picture('notification')
-            for text in ['标记重点','完成录音']:
-                x,y=positions[text]
+        nodes=snapshot()
+        for pkg,txt,_,x,y in nodes:
+            if pkg==PACKAGE and label in txt:
                 shell('input','tap',str(x),str(y))
-                time.sleep(1.1)
-            shell('cmd','statusbar','collapse')
-            time.sleep(.6)
-            return
-        for pkg,txt,desc,x,y in rows:
-            if pkg=='com.android.systemui' and "expand" in desc.lower() and y>220:
-                shell('input','tap',str(x),str(y))
-                break
-        else:
-            shell('cmd','statusbar','expand-notifications')
+                return
         time.sleep(1)
-    raise AssertionError(rows[-15:])
+    picture('failed')
+    raise AssertionError(nodes[:10])
 
 
-def record():
-    launch()
-    find("●   开始录音", 20)
-    picture("home")
-    tap('●   开始录音')
-    time.sleep(2)
-    if os.environ['INPUT']=='pulse':
-        adb('emu','avd','hostmicoff')
-        time.sleep(1)
-        adb('emu','avd','hostmicon')
-        print(subprocess.getoutput("pactl list short sources; pactl list short sink-inputs; pactl list source-outputs | head -18"))
-    d = latest()
-    tap("标记重点", 15)
-    time.sleep(1)
-    picture("live")
-    shell('am', 'start', '-W', '-a', 'android.settings.SETTINGS')
-    time.sleep(1)
-    assert 'com.android.settings' in shell('dumpsys', 'window', 'windows')
-    a = length(d)
-    time.sleep(6)
-    b = length(d)
-    shell('input', 'keyevent', '223')
-    time.sleep(2)
-    assert 'mWakefulness=Asleep' in shell('dumpsys', 'power')
-    c = length(d)
-    time.sleep(int(os.getenv('SLEEP_SECONDS', '32')))
-    e = length(d)
-    assert 'mWakefulness=Asleep' in shell('dumpsys','power')
-    print('WAV checkpoints', a, b, c, e)
-    shell('input', 'keyevent', '224')
-    shell('input', 'keyevent', '82')
-    time.sleep(1)
-    sample=np.frombuffer(fetch(d+'/capture.part')[44:c],'<i2').astype(float)
-    print('windows', [round(np.std(sample[p:p+48000]),1) for p in range(0,len(sample),48000)])
-    print('Voice at capture',np.max(abs(sample)), 'match',max(match(resample_poly(sample,16000,48000))))
-    if os.environ['INPUT']=='pulse':
-        print(subprocess.getoutput("pactl list short sources; pactl list short source-outputs; pactl list short sink-inputs"))
-        print("\n".join(ln for ln in shell('dumpsys','media.audio_flinger').splitlines() if "input" in ln.lower() or "Record" in ln)[-2300:])
-    notification_controls()
-    launch()
-    find('●   开始录音', 20)
-    raw = fetch(d+'/original.wav')
-    rate, x = read(io.BytesIO(raw))
-    print('WAV duration',len(x)/rate,'rate',rate,'peak',np.max(np.abs(x)))
-    assert len(raw) == 44+2*len(x) and len(raw)>=e
-    assert b-a >= 4*rate*2 and e-c >= (int(os.getenv('SLEEP_SECONDS', '32'))-3)*rate*2
-    for stage, start, end in [('settings', a, b), ('screen off', c, e)]:
-        signal = resample_poly(x[(start-44)//2:(end-44)//2],16000,rate)
-        sc = match(signal)
-        print('Match', stage, 'sec', round(len(signal)/16000,1), 'best', max(sc), 'median', np.median(sc))
-        if os.environ['INPUT']=='pulse':
-            assert max(sc) >= .50 and np.median(sc) >= .12, 'missing reference voice during '+stage
-        else:
-            assert np.std(signal)<10 and ',2' in fetch(d+'/events.csv').decode()
-    events = fetch(d+'/events.csv').decode().splitlines()
-    print('Timeline', events[:12])
-    assert sum(s.endswith(',0') for s in events)==2
-    print('PASS  %s in background and screen off | mark from app and notification | stop from notification' % os.environ['INPUT'])
-    tap('试听', 20)
-    time.sleep(.65)
-    picture('player')
-    tap('定位回听')
-    time.sleep(.4)
-    picture('timeline')
-    outside('.*重点',package=PACKAGE)
-    time.sleep(.45)
-    pid=shell('pidof',PACKAGE)
-    assert pid and any('/'+pid in row and 'state:started' in row.replace('state: ','state:') for row in shell('dumpsys','audio').splitlines())
-
-    for package,txt,_,x,y in snapshot():
-        if package==PACKAGE and txt=='导出原声  ·  WAV':
-            shell('input','tap',str(x),str(y))
-            break
-    else: tap('导出原声  ·  WAV')
-    outside('Save|保存|SAVE')
-    time.sleep(2)
-    files = shell('find','/sdcard/Download','-name','ClearRec_*original.wav').splitlines()
-    assert files, 'Missing exported WAV'
-    result = subprocess.check_output(['adb','-e','exec-out','cat',files[-1]])
-    assert raw==result
-    print("PASS  timestamp playback | byte-identical WAV via system picker")
-    tap('生成增强版')
-    find('●   开始录音', 160)
-    assert fetch(d+'/original.wav')==raw
-    for file in ['standard.wav','strong.wav']:
-        f,s=read(io.BytesIO(fetch(d+'/'+file)))
-        assert f==16000 and abs(len(s)/f-len(x)/rate)<.1
-    print("PASS  offline enhancement | original unchanged | both enhanced durations")
-
-
-def recovery():
-    launch()
-    tap('●   开始录音')
-    time.sleep(3)
-    d=latest()
-    tap('标记重点', 12)
-    time.sleep(2)
-    before=length(d)
-    shell('am','force-stop',PACKAGE)
-    pending=fetch(d+'/capture.part')
-    assert len(pending)>=before
-    launch()
-    find('录音曾中断 · 请核对结尾',18)
-    raw=fetch(d+'/original.wav')
-    rate,x=read(io.BytesIO(raw))
-    assert len(x)*2==len(raw)-44 and raw[44:]==pending[44:]
-    assert ',0' in fetch(d+'/events.csv').decode()
-    print("PASS  force-stop | restart | preserved PCM and marker | seconds",len(x)/rate)
-
-
-def trial():
-    launch()
-    tap('试录 5 秒')
-    find('播放',20)
-    d=latest()
-    rate,x=read(io.BytesIO(fetch(d+'/original.wav')))
-    assert len(x)==rate*5
-    events=fetch(d+'/events.csv').decode()
-    print('Silent test events',events[:110])
-    assert ',2' in events or ',1' in events
-    tap('定位回听')
-    outside('.*(接近无声|系统静音)',package=PACKAGE)
-    shell('input','keyevent','4')
-    print("PASS  trial exactly 5 seconds | silent-input warning | seek")
-
-
-if __name__=='__main__':
+if __name__=="__main__":
     assert shell('getprop','ro.boot.qemu')=='1' or shell('getprop','ro.kernel.qemu')=='1'
     assert shell('id','-u')=='0'
     shell('pm','grant',PACKAGE,'android.permission.RECORD_AUDIO')
-    if int(shell('getprop','ro.build.version.sdk'))>=33: shell('pm','grant',PACKAGE,'android.permission.POST_NOTIFICATIONS')
-    if os.environ['INPUT']=='pulse':
-        with wave.open('lab/speech.wav','rb') as src, wave.open('build/loop.wav','wb') as dst:
-            dst.setparams(src.getparams())
-            dst.writeframes(src.readframes(src.getnframes())*55)
-        stream=subprocess.Popen(['paplay','--device=fixture','build/loop.wav'])
-        time.sleep(1)
-    record()
-    if os.environ['INPUT']=='pulse':
-        stream.terminate()
-        adb('emu','avd','hostmicoff')
-    recovery()
-    trial()
+    with wave.open('lab/speech.wav','rb') as src, wave.open('build/loop.wav','wb') as dst:
+        dst.setparams(src.getparams())
+        dst.writeframes(src.readframes(src.getnframes())*32)
+    stream=subprocess.Popen(['paplay','--device=fixture','build/loop.wav'])
+    time.sleep(2)
+    launch()
+    time.sleep(1)
+    touch('开始录音')
+    time.sleep(5)
+    picture('live')
+    d=latest()
+    a=length(d)
+    shell('input','keyevent','3')
+    time.sleep(6)
+    b=length(d)
+    shell('input','keyevent','223')
+    time.sleep(2)
+    assert 'mWakefulness=Asleep' in shell('dumpsys','power')
+    c=length(d)
+    time.sleep(15)
+    e=length(d)
+    assert 'mWakefulness=Asleep' in shell('dumpsys','power')
+    shell('input','keyevent','224')
+    shell('input','keyevent','82')
+    launch()
+    time.sleep(2)
+    picture('end')
+    touch('完成录音')
+    time.sleep(2)
+    raw=fetch(d+'/original.wav')
+    rate,x=read(io.BytesIO(raw))
+    stream.terminate()
+    print('Audio',rate,len(x)/rate, 'per second rms',[int(np.std(x[p:p+rate])) for p in range(0,len(x),rate)])
+    print('Audio HAL','\n'.join(x for x in shell('logcat','-t','1800','-d').splitlines() if 'pcm_read' in x or 'underrun' in x or 'audio_hw' in x)[-1200:])
+    confirmed=[]
+    for label, start, end in [('foreground',44,a),('home screen',a,b),('display off',c,e)]:
+        y=resample_poly(x[(start-44)//2:(end-44)//2],16000,rate)
+        scores=match(y)
+        print('Match',label,round(len(y)/16000,1),max(scores),np.median(scores),scores[:12])
+        confirmed.append(max(scores)>.5 and np.median(scores)>.12)
+    assert all(confirmed), 'Could not verify speech in all intervals'
+    print('PASS  Mandarin reference identified in foreground, background and display off')

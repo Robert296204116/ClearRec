@@ -20,7 +20,16 @@ public class Screen extends Instrumentation {
   @Override
   public void onStart() {
     super.onStart();
-    collect(getUiAutomation().getRootInActiveWindow());
+    android.app.UiAutomation ui = getUiAutomation();
+    android.accessibilityservice.AccessibilityServiceInfo info = ui.getServiceInfo();
+    info.flags |=
+        android.accessibilityservice.AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS;
+    ui.setServiceInfo(info);
+    android.os.SystemClock.sleep(350);
+    for (android.view.accessibility.AccessibilityWindowInfo window : ui.getWindows()) {
+      collect(window.getRoot());
+    }
+    if (labels.length() == 0) collect(ui.getRootInActiveWindow());
     Bundle result = new Bundle();
     result.putString("nodes", labels.toString());
     finish(Activity.RESULT_OK, result);
@@ -31,9 +40,13 @@ public class Screen extends Instrumentation {
     Rect r = new Rect();
     node.getBoundsInScreen(r);
     if (node.getText() != null || node.getContentDescription() != null)
-      labels.put(new JSONArray().put(String.valueOf(node.getPackageName()))
-          .put(String.valueOf(node.getText())).put(String.valueOf(node.getContentDescription()))
-          .put(r.centerX()).put(r.centerY()));
-    for (int k=0;k<node.getChildCount();k++)collect(node.getChild(k));
+      labels.put(
+          new JSONArray()
+              .put(String.valueOf(node.getPackageName()))
+              .put(String.valueOf(node.getText()))
+              .put(String.valueOf(node.getContentDescription()))
+              .put(r.centerX())
+              .put(r.centerY()));
+    for (int k = 0; k < node.getChildCount(); k++) collect(node.getChild(k));
   }
 }
