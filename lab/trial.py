@@ -1,32 +1,95 @@
-"""Exercise real AudioRecord reads with an existing speech fixture in a throwaway emulator."""
+"""Android 15 workflow tests. Only run on a clean, disposable CI emulator."""
 from smoke import adb, find, tap, PACKAGE, screen
+import io
+import os
 from pathlib import Path
-import io, subprocess, wave, sys, time, threading, os
-import grpc
+import re
+import subprocess
+import time
+import wave
+
 import numpy as np
 from scipy.signal import correlate, resample_poly
-import emulator_controller_pb2 as proto
-import emulator_controller_pb2_grpc as api
+
+BASE = '/data/user/0/' + PACKAGE + '/no_backup/takes'
+
 
 def shell(*args):
     return adb('shell', *args).strip()
 
+
 def launch():
     shell('am', 'start', '-W', '-n', PACKAGE+'/org.clearrec.Main')
 
-def read(f):
-    with wave.open(f,'rb') as w:
-        assert w.getsampwidth()==2 and w.getnchannels()==1
-        return w.getframerate(), np.frombuffer(w.readframes(w.getnframes()),'<i2').astype(float)
 
-path='/data/user/0/'+PACKAGE+'/no_backup/takes'
+def read(f):
+    with wave.open(f, 'rb') as w:
+        assert w.getsampwidth() == 2 and w.getnchannels() == 1
+        return w.getframerate(), np.frombuffer(w.readframes(w.getnframes()), '<i2').astype(float)
+
+
 def fetch(name):
-    return subprocess.check_output(['adb', '-e', 'exec-out', 'cat', path+'/'+name],timeout=25)
+    return subprocess.check_output(['adb', '-e', 'exec-out', 'cat', BASE+'/'+name], timeout=25)
+
 
 def latest():
-    return shell("ls",path).splitlines()[-1]
-def data(f):
-    return read(io.BytesIO(fetch(f)))
+    s = shell('ls', BASE).splitlines()[-1]
+    assert re.fullmatch(r'[0-9]{8}-[0-9]{6}-[0-9]{3}', s)
+    return s
+
+
+def length(d):
+    return int(shell('stat', '-c', '%s', BASE+'/'+d+'/capture.part'))
+
+
+def match(audio):
+    # Best normalized match against the supplied Mandarin utterance, including a wrap boundary.
+    speech = read('lab/speech.wav')[1]
+    template = np.tile(speech, 2)
+    scores = []
+    for p in range(0, len(audio)-6400, 6400):
+        t = audio[p:p+6400]
+        result = correlate(template, t, mode='valid')
+        k = np.argmax(abs(result))
+        score = result[k]/max(1, np.linalg.norm(t)*np.linalg.norm(template[k:k+len(t)]))
+        scores.append(round(float(abs(score)), 3))
+    return scores
+
+
+def point(node):
+    x, y, right, bottom = map(int, re.findall(r'\d+', node.get('bounds')))
+    shell('input', 'tap', str((x+right)//2), str((y+bottom)//2))
+
+
+def outside(pattern, attempts=3, package=None):
+    for i in range(attempts):
+        nodes = screen()
+        for node in nodes:
+            if package and node.get('package') != package:
+                continue
+            if re.fullmatch(pattern, node.get('text') or '', re.IGNORECASE):
+                print('Found', node.get('text'))
+                point(node)
+                return
+        if i == 0 and package == 'com.android.systemui':
+            shell('input', 'swipe', '360', '210', '360', '670', '450')
+        time.sleep(.6)
+    raise AssertionError([node.get('text') for node in nodes if node.get('text')])
+
+
+def picture(name):
+    directory = Path('build/screens')
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory/(name+'.png')).write_bytes(subprocess.check_output(['adb','-e','exec-out','screencap','-p']))
+
+
+def notification(label):
+    shell('cmd', 'statusbar', 'expand-notifications')
+    time.sleep(.8)
+    outside(label, package='com.android.systemui')
+    shell('cmd', 'statusbar', 'collapse')
+    time.sleep(.7)
+
 
 def mic():
     channel=grpc.insecure_channel('127.0.0.1:8554')
@@ -40,23 +103,118 @@ def mic():
                 yield proto.AudioPacket(format=fmt,audio=signal[n:n+640])
     return controller.injectAudio.future(packets(),timeout=220)
 
-def verify(f):
-    sr,samples=data(f)
-    print('WAV',sr,len(samples)/sr,'peak',np.max(abs(samples)))
-    speech=read('lab/speech.wav')[1]
-    y=resample_poly(samples,16000,sr)
-    for p in range(0,len(y)-32000,32000):
-        t=y[p:p+32000]
-        template=np.tile(speech,2)
-        score=correlate(template,t,mode='valid')
-        k=np.argmax(abs(score))
-        score=score[k]/max(1,np.linalg.norm(t)*np.linalg.norm(template[k:k+len(t)]))
-        print('sample',p/16000,'rms',round(np.std(t),1),'correlation',round(score,3))
+def record():
+    launch()
+    find("●   开始录音", 20)
+    picture("home")
+    tap('●   开始录音')
+    time.sleep(2)
+    d = latest()
+    tap("标记重点", 15)
+    time.sleep(1)
+    picture("live")
+    shell('am', 'start', '-W', '-a', 'android.settings.SETTINGS')
+    time.sleep(1)
+    assert 'com.android.settings' in shell('dumpsys', 'window', 'windows')
+    a = length(d)
+    time.sleep(6)
+    b = length(d)
+    shell('input', 'keyevent', '223')
+    time.sleep(2)
+    assert 'mWakefulness=Asleep' in shell('dumpsys', 'power')
+    c = length(d)
+    time.sleep(int(os.getenv('SLEEP_SECONDS', '32')))
+    e = length(d)
+    assert 'mWakefulness=Asleep' in shell('dumpsys','power')
+    print('WAV checkpoints', a, b, c, e)
+    shell('input', 'keyevent', '224')
+    shell('input', 'keyevent', '82')
+    time.sleep(1)
+    notification('标记重点')
+    notification('完成录音')
+    launch()
+    find('●   开始录音', 20)
+    raw = fetch(d+'/original.wav')
+    rate, x = read(io.BytesIO(raw))
+    print('WAV duration',len(x)/rate,'rate',rate,'peak',np.max(np.abs(x)))
+    assert len(raw) == 44+2*len(x) and len(raw)>=e
+    assert b-a >= 4*rate*2 and e-c >= (int(os.getenv('SLEEP_SECONDS', '32'))-3)*rate*2
+    for stage, start, end in [('settings', a, b), ('screen off', c, e)]:
+        signal = resample_poly(x[(start-44)//2:(end-44)//2],16000,rate)
+        sc = match(signal)
+        print('Match', stage, 'sec', round(len(signal)/16000,1), 'best', max(sc), 'median', np.median(sc))
+        assert max(sc) >= .50 and np.median(sc) >= .12, 'missing reference voice during '+stage
+    events = fetch(d+'/events.csv').decode().splitlines()
+    print('Timeline', events[:12])
+    assert sum(s.endswith(',0') for s in events)==2
+    print('PASS  speech in background and screen off | mark from app and notification | stop from notification')
+    tap('试听', 20)
+    picture('player')
+    tap('定位回听')
+    picture('timeline')
+    outside('.*重点',package=PACKAGE)
+    assert 'state:started' in shell('dumpsys','audio').replace('state: ', 'state:')
+    tap('导出原声  ·  WAV')
+    outside('Save|保存|SAVE')
+    time.sleep(2)
+    files = shell('find','/sdcard/Download','-name','ClearRec_*original.wav').splitlines()
+    assert files, 'Missing exported WAV'
+    result = subprocess.check_output(['adb','-e','exec-out','cat',files[-1]])
+    assert raw==result
+    print("PASS  timestamp playback | byte-identical WAV via system picker")
+    tap('生成增强版')
+    find('●   开始录音', 160)
+    assert fetch(d+'/original.wav')==raw
+    for file in ['standard.wav','strong.wav']:
+        f,s=read(io.BytesIO(fetch(d+'/'+file)))
+        assert f==16000 and abs(len(s)/f-len(x)/rate)<.1
+    print("PASS  offline enhancement | original unchanged | both enhanced durations")
+
+
+def recovery():
+    launch()
+    tap('●   开始录音')
+    time.sleep(3)
+    d=latest()
+    tap('标记重点', 12)
+    time.sleep(2)
+    before=length(d)
+    shell('am','force-stop',PACKAGE)
+    pending=fetch(d+'/capture.part')
+    assert len(pending)>=before
+    launch()
+    find('录音曾中断 · 请核对结尾',18)
+    raw=fetch(d+'/original.wav')
+    rate,x=read(io.BytesIO(raw))
+    assert len(x)*2==len(raw)-44 and raw[44:]==pending[44:]
+    assert ',0' in fetch(d+'/events.csv').decode()
+    print("PASS  force-stop | restart | preserved PCM and marker | seconds",len(x)/rate)
+
+
+def trial():
+    launch()
+    tap('试录 5 秒')
+    find('播放',20)
+    d=latest()
+    rate,x=read(io.BytesIO(fetch(d+'/original.wav')))
+    assert len(x)==rate*5
+    events=fetch(d+'/events.csv').decode()
+    print('Silent test events',events[:110])
+    assert ',2' in events or ',1' in events
+    tap('定位回听')
+    outside('.*(接近无声|系统静音)',package=PACKAGE)
+    shell('input','keyevent','4')
+    print("PASS  trial exactly 5 seconds | silent-input warning | seek")
+
 
 if __name__=='__main__':
     assert shell('getprop','ro.boot.qemu')=='1' or shell('getprop','ro.kernel.qemu')=='1'
+    assert shell('id','-u')=='0'
     shell('pm','grant',PACKAGE,'android.permission.RECORD_AUDIO')
-    launch()
+    shell('pm','grant',PACKAGE,'android.permission.POST_NOTIFICATIONS')
+    import grpc
+    import emulator_controller_pb2 as proto
+    import emulator_controller_pb2_grpc as api
     if os.environ['INPUT']!='grpc':
         ch=grpc.insecure_channel('127.0.0.1:8554')
         api.EmulatorControllerStub(ch).setMicrophoneState(proto.MicrophoneState(realAudioEnabled=True),timeout=5)
@@ -64,21 +222,8 @@ if __name__=='__main__':
     else:
         stream=mic()
     time.sleep(1)
-    tap("●   开始录音")
-    time.sleep(4)
-    if os.environ['INPUT']!='grpc':
-        print(subprocess.getoutput('pactl list short sources; pactl list short source-outputs'))
-    else: print('rpc',stream.done(),stream.exception() if stream.done() else 'active')
-    print('take',latest())
-    shell('input','keyevent','3')
-    time.sleep(3)
-    shell('input','keyevent','223')
-    time.sleep(9)
-    shell('input','keyevent','224')
-    shell('input','keyevent','82')
-    launch()
-    tap("■   完成录音",20)
-    time.sleep(2)
+    record()
     if os.environ['INPUT']!='grpc':stream.terminate()
     else:stream.cancel()
-    verify(latest()+'/original.wav')
+    recovery()
+    trial()

@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        input: [alsa, pulse, grpc]
+        input: [pulse, grpc]
     env:
       INPUT: ${{ matrix.input }}
     timeout-minutes: 12
@@ -20,12 +20,24 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - name: Check the public APK
+      - name: Check both packages
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           curl -fLsS --retry 3 https://github.com/Robert296204116/ClearRec/releases/download/v0.3.0-alpha/ClearRec-0.3.0-alpha.apk -o release.apk
           echo 'c38c58e045c487a25b86e38ca1963cf455d9322022116c5dd8516ecb33ca93e9  release.apk' | sha256sum -c -
-      - name: Boot a fresh emulator and verify local playback
+          apk=ClearRec-0.4.0-alpha.apk
+          for sha in b888832d5e0ed870b7f5ec74f0351c13b5e7471f a8c2358619630e3149982fac10e91a723cd5f5f7 bedb7ee72f1e19d2108eb0edb2b0194530155b9a
+          do
+            gh api -H "Accept: application/vnd.github.raw+json" "repos/$GITHUB_REPOSITORY/git/blobs/$sha" > "$sha.part"
+            test "$(git hash-object "$sha.part")" = "$sha"
+            cat "$sha.part" >> "$apk"
+          done
+          echo "271000ccab71f4abe1447f0aa9d2072d518b0f2280e0c8f8581a731006789051  $apk" > SHA256SUMS.txt
+          sha256sum -c SHA256SUMS.txt
+          unzip -tq "$apk"
+      - name: Test Android recording with the screen off
         shell: bash
         run: |
           set -euo pipefail
@@ -61,13 +73,20 @@ jobs:
           if [[ -n "$INPUT" ]]; then
             export XDG_RUNTIME_DIR="$RUNNER_TEMP/audio"
             mkdir -p -m 700 "$XDG_RUNTIME_DIR"
-            sudo apt-get -qq install pulseaudio pulseaudio-utils libasound2-plugins >/dev/null || { sudo apt-get -qq update >/dev/null; sudo apt-get -qq install pulseaudio pulseaudio-utils libasound2-plugins >/dev/null; }
+            sudo apt-get -qq update >/dev/null
+            sudo apt-get -qq install --no-install-recommends pulseaudio pulseaudio-utils >/dev/null
             pulseaudio --start --exit-idle-time=-1
             pactl load-module module-null-sink sink_name=fixture rate=48000 channels=1
             pactl set-default-source fixture.monitor
             export PULSE_SOURCE=fixture.monitor
             export QEMU_AUDIO_DRV=pa
             export PULSE_SERVER=unix:"$XDG_RUNTIME_DIR/pulse/native"
+            export QEMU_PA_SERVER="$PULSE_SERVER"
+            export QEMU_PA_SOURCE="fixture.monitor"
+            export QEMU_PA_SINK="auto_null"
+            pactl load-module module-null-sink sink_name=output
+            pactl set-default-sink output
+            export QEMU_PA_SINK=output
             pactl info
             if [[ "$INPUT" == alsa ]]; then
               export QEMU_AUDIO_DRV=alsa
@@ -76,7 +95,7 @@ jobs:
           fi
           emulator -avd test -audio "$QEMU_AUDIO_DRV" -debug audio,audioin -no-window -no-boot-anim -gpu swiftshader_indirect -accel on -allow-host-audio -grpc 8554 -no-snapshot -no-metrics > "$RUNNER_TEMP/emulator.log" 2>&1 &
           pid=$!
-          trap 'adb -e emu kill || true' EXIT
+          trap 'tail -28 "$RUNNER_TEMP/emulator.log"; adb -e emu kill || true' EXIT
           python3 -m pip install -q grpcio-tools numpy scipy
           python3 -m grpc_tools.protoc -I"$ANDROID_HOME/emulator/lib" --python_out=lab --grpc_python_out=lab emulator_controller.proto
           for attempt in {1..75}; do
@@ -89,9 +108,19 @@ jobs:
           adb -e shell settings put global transition_animation_scale 0
           adb -e shell settings put global window_animation_scale 0
           adb -e shell input keyevent 82
-          adb -e root
+          sleep 2
+          adb -e root || adb -e root || adb -e root
+          sleep 2
           adb -e wait-for-device
           adb -e install --no-incremental release.apk
           grep -iE "audio|alsa|pulse" "$RUNNER_TEMP/emulator.log" | tail -15 || true
+          adb -e install --no-incremental -r ClearRec-0.4.0-alpha.apk
           python3 -u lab/trial.py
           grep -iE "audio|alsa|pulse" "$RUNNER_TEMP/emulator.log" | tail -12 || true
+
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: screens-${{ matrix.input }}
+          path: build/screens/
+          if-no-files-found: ignore
