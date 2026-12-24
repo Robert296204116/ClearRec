@@ -222,8 +222,24 @@ if __name__=='__main__':
     else:
         stream=mic()
     time.sleep(1)
-    record()
+    import traceback
+    issues=[]
+    try:
+        record()
+    except Exception as ex:
+        traceback.print_exc()
+        issues.append('record')
+        shell('cmd','statusbar','collapse')
+        shell('input','keyevent','224')
+        shell('input','keyevent','82')
+        shell('am','force-stop',PACKAGE)
     if os.environ['INPUT']!='grpc':stream.terminate()
     else:stream.cancel()
-    recovery()
-    trial()
+    for test in (recovery,trial):
+        try:
+            test()
+        except Exception:
+            traceback.print_exc()
+            issues.append(test.__name__)
+            shell('am','force-stop',PACKAGE)
+    assert not issues,issues

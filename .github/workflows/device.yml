@@ -74,7 +74,7 @@ jobs:
             export XDG_RUNTIME_DIR="$RUNNER_TEMP/audio"
             mkdir -p -m 700 "$XDG_RUNTIME_DIR"
             sudo apt-get -qq update >/dev/null
-            sudo apt-get -qq install --no-install-recommends pulseaudio pulseaudio-utils >/dev/null
+            sudo apt-get -qq install --no-install-recommends pulseaudio pulseaudio-utils xvfb libxkbcommon-x11-0 libxcb-cursor0 libxcb-xinerama0 libxcb-icccm4 libxcb-keysyms1 libxcb-render-util0 libgl1 libnss3 libnspr4 libxcomposite1 libxrandr2 libxtst6 libxdamage1 libgbm1 libasound2t64 libxshmfence1 >/dev/null
             pulseaudio --start --exit-idle-time=-1
             pactl load-module module-null-sink sink_name=fixture rate=48000 channels=1
             pactl set-default-source fixture.monitor
@@ -93,7 +93,10 @@ jobs:
               echo 'pcm.!default { type pulse }' > ~/.asoundrc
             fi
           fi
-          emulator -avd test -audio "$QEMU_AUDIO_DRV" -debug audio,audioin -no-window -no-boot-anim -gpu swiftshader_indirect -accel on -allow-host-audio -grpc 8554 -no-snapshot -no-metrics > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          export DISPLAY=:78
+          Xvfb "$DISPLAY" -screen 0 1440x1920x24 -nolisten tcp > "$RUNNER_TEMP/xvfb.log" 2>&1 &
+          sleep 1
+          emulator -avd test -audio "$QEMU_AUDIO_DRV" -debug audio,audioin -no-boot-anim -gpu swiftshader_indirect -accel on -allow-host-audio -grpc 8554 -no-snapshot -no-metrics > "$RUNNER_TEMP/emulator.log" 2>&1 &
           pid=$!
           trap 'tail -28 "$RUNNER_TEMP/emulator.log"; adb -e emu kill || true' EXIT
           python3 -m pip install -q grpcio-tools numpy scipy
@@ -109,7 +112,7 @@ jobs:
           adb -e shell settings put global window_animation_scale 0
           adb -e shell input keyevent 82
           sleep 2
-          adb -e root || adb -e root || adb -e root
+          for i in {1..5}; do adb -e root && break || sleep 2; done
           sleep 2
           adb -e wait-for-device
           adb -e install --no-incremental release.apk
