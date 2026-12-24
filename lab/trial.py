@@ -57,26 +57,28 @@ if __name__=='__main__':
     assert shell('getprop','ro.boot.qemu')=='1' or shell('getprop','ro.kernel.qemu')=='1'
     shell('pm','grant',PACKAGE,'android.permission.RECORD_AUDIO')
     launch()
-    if os.environ['INPUT']=='pulse':
+    if os.environ['INPUT']!='grpc':
+        ch=grpc.insecure_channel('127.0.0.1:8554')
+        api.EmulatorControllerStub(ch).setMicrophoneState(proto.MicrophoneState(realAudioEnabled=True),timeout=5)
         stream=subprocess.Popen(['bash','-c','while true; do paplay -d fixture lab/speech.wav; done'])
     else:
         stream=mic()
     time.sleep(1)
     tap("●   开始录音")
     time.sleep(4)
-    if os.environ['INPUT']=='pulse':
+    if os.environ['INPUT']!='grpc':
         print(subprocess.getoutput('pactl list short sources; pactl list short source-outputs'))
     else: print('rpc',stream.done(),stream.exception() if stream.done() else 'active')
     print('take',latest())
     shell('input','keyevent','3')
     time.sleep(3)
     shell('input','keyevent','223')
-    time.sleep(14)
+    time.sleep(9)
     shell('input','keyevent','224')
     shell('input','keyevent','82')
     launch()
     tap("■   完成录音",20)
     time.sleep(2)
-    if os.environ['INPUT']=='pulse':stream.terminate()
+    if os.environ['INPUT']!='grpc':stream.terminate()
     else:stream.cancel()
     verify(latest()+'/original.wav')
