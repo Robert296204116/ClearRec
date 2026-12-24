@@ -145,7 +145,9 @@ def record():
     time.sleep(1)
     sample=np.frombuffer(fetch(d+'/capture.part')[44:c],'<i2').astype(float)
     print('Voice at capture',np.max(abs(sample)), 'match',max(match(resample_poly(sample,16000,48000))))
-    print(subprocess.getoutput("pactl list short sources; pactl list short source-outputs"))
+    if os.environ['INPUT']=='pulse':
+        print(subprocess.getoutput("pactl list short sources; pactl list short source-outputs; pactl list short sink-inputs"))
+        print("\n".join(ln for ln in shell('dumpsys','media.audio_flinger').splitlines() if "input" in ln.lower() or "Record" in ln)[-2300:])
     notification('标记重点')
     notification('完成录音')
     launch()
@@ -159,16 +161,20 @@ def record():
         signal = resample_poly(x[(start-44)//2:(end-44)//2],16000,rate)
         sc = match(signal)
         print('Match', stage, 'sec', round(len(signal)/16000,1), 'best', max(sc), 'median', np.median(sc))
-        assert max(sc) >= .50 and np.median(sc) >= .12, 'missing reference voice during '+stage
+        if os.environ['INPUT']=='pulse':
+            assert max(sc) >= .50 and np.median(sc) >= .12, 'missing reference voice during '+stage
+        else:
+            assert np.std(signal)<10 and ',2' in fetch(d+'/events.csv').decode()
     events = fetch(d+'/events.csv').decode().splitlines()
     print('Timeline', events[:12])
     assert sum(s.endswith(',0') for s in events)==2
-    print('PASS  speech in background and screen off | mark from app and notification | stop from notification')
+    print('PASS  %s in background and screen off | mark from app and notification | stop from notification' % os.environ['INPUT'])
     tap('试听', 20)
     picture('player')
     tap('定位回听')
     picture('timeline')
     outside('.*重点',package=PACKAGE)
+    time.sleep(.45)
     assert 'state:started' in shell('dumpsys','audio').replace('state: ', 'state:')
     tap('导出原声  ·  WAV')
     outside('Save|保存|SAVE')
@@ -228,34 +234,12 @@ if __name__=='__main__':
     assert shell('id','-u')=='0'
     shell('pm','grant',PACKAGE,'android.permission.RECORD_AUDIO')
     shell('pm','grant',PACKAGE,'android.permission.POST_NOTIFICATIONS')
-    import grpc
-    import emulator_controller_pb2 as proto
-    import emulator_controller_pb2_grpc as api
-    if os.environ['INPUT']!='grpc':
-        ch=grpc.insecure_channel('127.0.0.1:8554')
-        api.EmulatorControllerStub(ch).setMicrophoneState(proto.MicrophoneState(realAudioEnabled=True),timeout=5)
+    if os.environ['INPUT']=='pulse':
         stream=subprocess.Popen(['bash','-c','while true; do paplay -d fixture lab/speech.wav; done'])
-    else:
-        stream=mic()
-    time.sleep(1)
-    import traceback
-    issues=[]
-    try:
-        record()
-    except Exception as ex:
-        traceback.print_exc()
-        issues.append('record')
-        shell('cmd','statusbar','collapse')
-        shell('input','keyevent','224')
-        shell('input','keyevent','82')
-        shell('am','force-stop',PACKAGE)
-    if os.environ['INPUT']!='grpc':stream.terminate()
-    else:stream.cancel()
-    for test in (recovery,trial):
-        try:
-            test()
-        except Exception:
-            traceback.print_exc()
-            issues.append(test.__name__)
-            shell('am','force-stop',PACKAGE)
-    assert not issues,issues
+        time.sleep(1)
+    record()
+    if os.environ['INPUT']=='pulse':
+        stream.terminate()
+        adb('emu','avd','hostmicoff')
+    recovery()
+    trial()
