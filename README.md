@@ -2,6 +2,8 @@
 
 **Android 8.0+ · 0.3.0 alpha · 中文界面 · 离线录音与人声增强实验**
 
+**[下载 Android 安装包（约 28 MB）](https://github.com/Robert296204116/ClearRec/releases/download/v0.3.0-alpha/ClearRec-0.3.0-alpha.apk)** · [发布说明](https://github.com/Robert296204116/ClearRec/releases/tag/v0.3.0-alpha) · [SHA-256](https://github.com/Robert296204116/ClearRec/releases/download/v0.3.0-alpha/SHA256SUMS.txt)
+
 Offline Android recorder with local speech enhancement, raw-audio preservation and reproducible evaluation. No network permission.
 
 ClearRec 帮你保留手机能采集到的原声，标记明显异常，并提供两种增强副本供对照。目标是查明在什么条件下，软件还能从受干扰的录音中找回可辨识的词。麦克风采集之前已经丢失的内容无法保证恢复。
@@ -19,7 +21,7 @@ ClearRec 帮你保留手机能采集到的原声，标记明显异常，并提�
 0.3 使用独立测试签名，应用名称为「净声录音·离线」。可与 0.2 并存。旧录音请从旧版导出再导入新版。**无需卸载旧版，卸载会删除其应用内录音。**
 
 
-1. 从可信的项目发布位置取得签名 APK。首次安装时，根据系统提示允许当前文件管理器安装此应用。若系统阻止安装，请遵循设备的管理要求。
+1. 点击上方链接下载 APK，核对签名及校验信息。首次安装时，根据系统提示允许当前文件管理器安装此应用。若系统阻止安装，请遵循设备的管理要求。
 2. 打开 **试听示例 → 生成对比**。示例有明显的持续音，先把媒体音量调低。测试无需麦克风权限或联网。
 3. 在录音库选择 **试听**，点播放，再点 **原声 / 滤波 / AI 人声**。三个版本保持大致相同播放位置，切换时响度可能不同。滤波适合先听持续尖音、低频轰鸣的片段。AI 人声可能同时压掉字音，尤其要核对金额、时间、否定词。
 4. **开始录音** 仅在此时请求麦克风权限。录音时可锁屏，返回应用点击 **完成录音**。默认先保存原声，再依次保存滤波和 AI 副本。点击「停止处理」保留已完成的版本。下次可在试听页继续生成。
@@ -74,5 +76,7 @@ java -cp build/lab:.cache/ort.jar org.clearrec.Render app/src/main/assets/gtcrn.
 ```
 
 [实验说明与完整数值](docs/RESULTS.md) · [算法、失效情形与真机测试](docs/DESIGN.md) · [依赖及授权](NOTICE.md)
+
+[新旧算法完整对照](docs/COMPARISON.md) · [参与测试](CONTRIBUTING.md) · [更新记录](CHANGELOG.md)
 
 代码采用 Apache-2.0，第三方模型和运行库依各自许可。提交问题时请附机型、系统版本、输入格式、复现步骤和非敏感测试数据。请勿上传私人谈话。
