@@ -115,10 +115,12 @@ jobs:
           for i in {1..5}; do adb -e root && break || sleep 2; done
           sleep 2
           adb -e wait-for-device
+          bash lab/screen.sh
+          adb -e install --no-incremental build/ui/ui.apk
           adb -e install --no-incremental release.apk
           grep -iE "audio|alsa|pulse" "$RUNNER_TEMP/emulator.log" | tail -15 || true
           adb -e install --no-incremental -r ClearRec-0.4.0-alpha.apk
-          python3 -u lab/trial.py
+          SLEEP_SECONDS=16 python3 -u lab/trial.py
           grep -iE "audio|alsa|pulse" "$RUNNER_TEMP/emulator.log" | tail -12 || true
 
       - uses: actions/upload-artifact@v6

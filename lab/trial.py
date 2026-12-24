@@ -1,6 +1,7 @@
 """Android 15 workflow tests. Only run on a clean, disposable CI emulator."""
 from smoke import adb, find, tap, PACKAGE, screen
 import io
+import json
 import os
 from pathlib import Path
 import re
@@ -83,25 +84,37 @@ def picture(name):
     (directory/(name+'.png')).write_bytes(subprocess.check_output(['adb','-e','exec-out','screencap','-p']))
 
 
+def snapshot():
+    msg=shell('am','instrument','-w','-r','org.clearrec.uitest/.Screen')
+    for line in msg.splitlines():
+        if 'RESULT: nodes=' in line:
+            return json.loads(line.split('RESULT: nodes=',1)[1])
+    raise AssertionError(msg[:300])
+
+
 def notification(label):
-    shell('cmd', 'statusbar', 'expand-notifications')
+    shell('cmd','statusbar','expand-notifications')
     time.sleep(.8)
-    outside(label, package='com.android.systemui')
-    shell('cmd', 'statusbar', 'collapse')
-    time.sleep(.7)
+    for i in range(4):
+        rows=[r for r in snapshot() if r[0]=='com.android.systemui']
+        picture("notice"+str(i))
+        print('Panel',[(r[1],r[2]) for r in rows][-18:])
+        for _,txt,desc,x,y in rows:
+            if label in txt:
+                shell('input','tap',str(x),str(y))
+                time.sleep(.5)
+                shell('cmd','statusbar','collapse')
+                time.sleep(.7)
+                return
+        for _,txt,desc,x,y in rows:
+            if "expand" in desc.lower() and y>220:
+                shell('input','tap',str(x),str(y))
+                break
+        else:
+            shell('input','swipe','360','260','360','500','450')
+        time.sleep(.7)
+    raise AssertionError(label)
 
-
-def mic():
-    channel=grpc.insecure_channel('127.0.0.1:8554')
-    grpc.channel_ready_future(channel).result(timeout=10)
-    controller=api.EmulatorControllerStub(channel)
-    signal=read("lab/speech.wav")[1].astype('<i2').tobytes()
-    fmt=proto.AudioFormat(samplingRate=16000,format=proto.AudioFormat.AUD_FMT_S16)
-    def packets():
-        for i in range(25):
-            for n in range(0,len(signal),640):
-                yield proto.AudioPacket(format=fmt,audio=signal[n:n+640])
-    return controller.injectAudio.future(packets(),timeout=220)
 
 def record():
     launch()
@@ -130,6 +143,9 @@ def record():
     shell('input', 'keyevent', '224')
     shell('input', 'keyevent', '82')
     time.sleep(1)
+    sample=np.frombuffer(fetch(d+'/capture.part')[44:c],'<i2').astype(float)
+    print('Voice at capture',np.max(abs(sample)), 'match',max(match(resample_poly(sample,16000,48000))))
+    print(subprocess.getoutput("pactl list short sources; pactl list short source-outputs"))
     notification('标记重点')
     notification('完成录音')
     launch()
