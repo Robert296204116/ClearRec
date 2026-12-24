@@ -1,0 +1,61 @@
+name: Publish verified ClearRec 0.4.0 alpha
+on:
+  push:
+    branches: ["release/0.4.0-alpha"]
+    paths: [".github/workflows/publish-alpha.yml"]
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'Robert296204116/ClearRec'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Assemble and verify the signed APK tested on Android
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk=ClearRec-0.4.0-alpha.apk
+          for sha in 0543d9cc982560fffc48d73c9d96521c0e56befa cbef4f2d9c9b203100669c625294113b77f0392b 76325bec93b2f18bf77c9f00e9fd89d238c01c4f
+          do
+            gh api -H "Accept: application/vnd.github.raw+json" "repos/$GITHUB_REPOSITORY/git/blobs/$sha" > "$sha.part"
+            test "$(git hash-object "$sha.part")" = "$sha"
+            cat "$sha.part" >> "$apk"
+          done
+          echo "a1745325beaf872949745d71f1f4583a3824f24cbccf92d6811c0d733ff62cb9  $apk" > SHA256SUMS.txt
+          sha256sum -c SHA256SUMS.txt
+          unzip -tq "$apk"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs "$apk" | grep -F 'certificate SHA-256 digest: add7de1514126a3a6c17660137fca600d74eb14d57ba998ad19b8344bbefa7b6'
+      - name: Publish as a prerelease
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > notes.md <<'NOTES'
+          **担心防录音器让重要谈话只剩下杂音？在谈话现场检查手机听到了什么。**
+
+          下载下方的 **ClearRec-0.4.0-alpha.apk**。Android 8.0 及以上，全程离线，无联网权限。
+
+          1. 把手机放在准备录音的位置，点「试录 5 秒」。说一句带数字的话，回听确认。
+          2. 在应用中开始录音后可以锁屏或切换应用。开启通知栏控制后，可直接标记重点或完成录音。
+          3. 收音异常会留下时间点。在「试听 → 定位回听」选一处，从它前面 5 秒开始听。
+          4. 默认先存原声。按需生成滤波与 AI 副本，导出原声时不会导出成增强版。
+
+          与 0.3 官方包同签名，可覆盖安装。0.2 用户请先保留旧版和旧录音。重要原声请自行导出备份。
+
+          **没有提醒不代表收音清楚。** 软件无法识别具体防录音设备，也不能保证恢复已经丢失的人声。请先在自己的手机上做锁屏试录。
+
+          [现场测试](https://github.com/Robert296204116/ClearRec/blob/063a281c8f3c5604a78a33dc450cb395bddabaae/docs/CAPTURE.md) · [真机检查](https://github.com/Robert296204116/ClearRec/blob/063a281c8f3c5604a78a33dc450cb395bddabaae/docs/FIELD.md) · [安装校验](https://github.com/Robert296204116/ClearRec/blob/063a281c8f3c5604a78a33dc450cb395bddabaae/docs/BUILD.md)
+          NOTES
+          gh release create v0.4.0-alpha --target 063a281c8f3c5604a78a33dc450cb395bddabaae --prerelease --title 'ClearRec 0.4.0-alpha · 试录、后台录音与重点回听' --notes-file notes.md ClearRec-0.4.0-alpha.apk SHA256SUMS.txt
+      - name: Verify the published artifacts
+        run: |
+          mkdir downloaded
+          gh release download v0.4.0-alpha --dir downloaded
+          cmp SHA256SUMS.txt downloaded/SHA256SUMS.txt
+          cd downloaded
+          sha256sum -c SHA256SUMS.txt
+          gh release view v0.4.0-alpha --json url,isDraft,isPrerelease,assets --jq '{url,isDraft,isPrerelease,files:[.assets[]|{name,size,url,digest}]}'
+
