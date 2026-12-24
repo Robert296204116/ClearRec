@@ -1,0 +1,6 @@
+Signer #1 certificate DN: CN=ClearRec local test
+Signer #1 certificate SHA-256 digest: add7de1514126a3a6c17660137fca600d74eb14d57ba998ad19b8344bbefa7b6
+Signer #1 certificate SHA-1 digest: 4170d30673620ec28b663db66388cb26db552ac4
+Signer #1 certificate MD5 digest: a8c0d4f4b6933eba17649be4fccb507a
+PASS  signature | permissions | assets and credits | 4 ABIs | ZIP integrity
+c38c58e045c487a25b86e38ca1963cf455d9322022116c5dd8516ecb33ca93e9 ClearRec-0.3.0-alpha.apk

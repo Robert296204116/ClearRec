@@ -1,0 +1,65 @@
+{
+  "commit": "038df60aca228514ff0ad321cb7c2f9600b412bd",
+  "entries": [
+    {
+      "path": "AudioData/Backdoor/A0.wav",
+      "sha": "401d6f90ce0ad05fe61e2b8c36afef592c86e47a"
+    },
+    {
+      "path": "AudioData/Backdoor/A2a.wav",
+      "sha": "5322955753d354bb6f2eccb51a8901f9869c7cdc"
+    },
+    {
+      "path": "AudioData/Backdoor/Raw.wav",
+      "sha": "a5d36c4ec6090ca87db97695ba5bd236038f4ff9"
+    },
+    {
+      "path": "AudioData/MicShield/A0.wav",
+      "sha": "d9a38fb7557df365e3aa640867c445e7fe2711e4"
+    },
+    {
+      "path": "AudioData/MicShield/A2a.wav",
+      "sha": "89f285c7769f668d82931610864083bce123ddc2"
+    },
+    {
+      "path": "AudioData/MicShield/Raw.wav",
+      "sha": "4fdfa9a1d4404b305d6b556483730b20edf96efd"
+    },
+    {
+      "path": "AudioData/Patronus/A0.wav",
+      "sha": "e41e6da5665ef497110964e4dfe3d31744ca8fed"
+    },
+    {
+      "path": "AudioData/Patronus/A2a.wav",
+      "sha": "93def8278d1178bfb48125d5562fe228ce9719d7"
+    },
+    {
+      "path": "AudioData/Patronus/Raw.wav",
+      "sha": "aea5ef7fdb5d305616b13ad6faf728ac621f7d29"
+    },
+    {
+      "path": "AudioData/SelectiveJammer/A0.wav",
+      "sha": "48f00a9a49352805a4e5342c2bb59f10463a5d0a"
+    },
+    {
+      "path": "AudioData/SelectiveJammer/A2a.wav",
+      "sha": "9fdd60396d537afde77386e0baa417320c0ba1e3"
+    },
+    {
+      "path": "AudioData/SelectiveJammer/Raw.wav",
+      "sha": "9344fe05036afe2d7dbdd6dcd42099ab156c914d"
+    },
+    {
+      "path": "AudioData/WearableJammer/A0.wav",
+      "sha": "d9e73e67a27b8ecbb9040212d92de27a55d71808"
+    },
+    {
+      "path": "AudioData/WearableJammer/A2a.wav",
+      "sha": "443e006bd60b5504f893ef860cd1fbed09e1065d"
+    },
+    {
+      "path": "AudioData/WearableJammer/Raw.wav",
+      "sha": "44223f5739d87a162605a0b167fef6bcb7bf7e3a"
+    }
+  ]
+}

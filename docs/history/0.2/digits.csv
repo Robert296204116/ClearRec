@@ -1,0 +1,31 @@
+case,version,hypothesis
+Backdoor,Raw,zero one two three four five six seven eight nine
+Backdoor,A0,我想
+Backdoor,standard,
+Backdoor,strong,
+Backdoor,gtcrn,
+Backdoor,df,
+MicShield,Raw,zero one two three four five six seven eight nine
+MicShield,A0,
+MicShield,standard,
+MicShield,strong,
+MicShield,gtcrn,
+MicShield,df,i
+Patronus,Raw,zero one two three four five six seven eight nine
+Patronus,A0,wo one two three two five six seven eight
+Patronus,standard,zero one two three four five six seven eight nine
+Patronus,strong,one two three four five six seven eight nine
+Patronus,gtcrn,zero one two three four five six seven eight nine
+Patronus,df,zero one two three four five six seven eight nine
+SelectiveJammer,Raw,zero one two three four five six seven eight nine
+SelectiveJammer,A0,
+SelectiveJammer,standard,
+SelectiveJammer,strong,
+SelectiveJammer,gtcrn,
+SelectiveJammer,df,
+WearableJammer,Raw,zero one two three four five six seven eight nine
+WearableJammer,A0,
+WearableJammer,standard,
+WearableJammer,strong,
+WearableJammer,gtcrn,
+WearableJammer,df,

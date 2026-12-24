@@ -1,0 +1,5 @@
+*.csv whitespace=cr-at-eol
+*.png binary
+*.onnx binary
+*.wav binary
+*.sh text eol=lf
