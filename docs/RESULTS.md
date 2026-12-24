@@ -1,6 +1,8 @@
-# 0.3.0-alpha 评测记录
+# 人声增强评测记录 · 0.3 与 0.4
 
 2026-12-25 · [全部汇总表](COMPARISON.md) · [0.2 记录](history/0.2/RESULTS.md)
+
+0.4 保留了 0.3 的增强模型和滤波实现，重新运行五组公开样本和六组中文条件后，scores.csv 与 0.3 一致。历史转写结果沿用 0.3。现场提醒单独评估，见[收音检查](CAPTURE.md)。
 
 ## 实际能说明什么
 
@@ -28,7 +30,7 @@
 
 ## 复现
 
-先运行 README 的 Java 和 Python 准备步骤。对照用的旧版 Engine 与 Wav 保存在 lab/baseline，仅供桌面复测。另需 ffmpeg、[SenseVoice int8 模型](https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17.tar.bz2) 中的 model.int8.onnx 与 tokens.txt，放入 .cache/asr。下列命令会下载公开测试数据，请先了解上游使用条款。所有外部录音和识别模型只用于评估，不放进 APK 或源码包。
+先运行[开发与回归](BUILD.md)里的 Java 和 Python 准备步骤。对照用的旧版 Engine 与 Wav 保存在 lab/baseline，仅供桌面复测。另需 ffmpeg、[SenseVoice int8 模型](https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17.tar.bz2) 中的 model.int8.onnx 与 tokens.txt，放入 .cache/asr。下列命令会下载公开测试数据，请先了解上游使用条款。所有外部录音和识别模型只用于评估，不放进 APK 或源码包。
 
 ```bash
 export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1

@@ -11,7 +11,19 @@ import java.text.*;
 import java.util.*;
 
 public final class Job extends Service {
-  static volatile int alarm;
+  static volatile int alarm, marks, warnings;
+  static volatile boolean probe, eventFailure;
+  static volatile long remaining, started;
+  private static volatile long run;
+  private static final Queue<Long> pendingMarks =
+      new java.util.concurrent.ConcurrentLinkedQueue<>();
+
+  static boolean mark() {
+    if (mode != 1 || stop || probe || elapsed == 0 || eventFailure) return false;
+    pendingMarks.add(elapsed);
+    return true;
+  }
+
   static volatile int mode; // 0 idle, 1 capturing, 2 processing
   static volatile boolean stop, cancel, saveOnly;
   static volatile int progress, level;
@@ -54,13 +66,12 @@ public final class Job extends Service {
     File[] files = base(c).listFiles();
     if (files == null) return;
     for (File d : files) {
-      File f = new File(d, "capture.part"), orig = new File(d, variants[0]);
-      if (f.isFile() && !orig.exists() && f.length() > 45) {
-        try {
-          Wav.salvage(f);
-          commit(f, orig);
-        } catch (IOException ignored) {
-        }
+      File f = new File(d, "capture.part");
+      try {
+        Session.salvage(d);
+      } catch (IOException e) {
+        message = "有录音未能恢复，请检查存储空间后重新打开";
+        continue;
       }
       File[] parts = d.listFiles();
       if (parts != null)
@@ -76,30 +87,63 @@ public final class Job extends Service {
     return null;
   }
 
+  private PendingIntent action(String what) {
+    Intent cmd = new Intent(this, Job.class).setAction(what).putExtra("run", run);
+    return PendingIntent.getService(
+        this,
+        what.hashCode() ^ (int) run,
+        cmd,
+        PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+  }
+
+  private Notification notice(boolean mic) {
+    PendingIntent open =
+        PendingIntent.getActivity(
+            this, 0, new Intent(this, Main.class), PendingIntent.FLAG_IMMUTABLE);
+    String text = "原始文件单独保存";
+    if (mic) {
+      text =
+          alarm != 0
+              ? Monitor.TEXT[alarm]
+              : (probe ? "请说一句话，5 秒后自动保存" : "已标 " + marks + " 处重点 · " + warnings + " 处收音提醒");
+      if (eventFailure) text = "无法保存标记，仍在录音";
+      else if (remaining > 0 && remaining < 120000) text = "可录不足 2 分钟，请尽快保存";
+    }
+    Notification.Builder b =
+        new Notification.Builder(this, "audio")
+            .setSmallIcon(R.drawable.notice)
+            .setContentIntent(open)
+            .setContentTitle(mic ? (probe ? "麦克风试录" : "净声正在录音") : "正在本机处理音频")
+            .setContentText(text)
+            .setVisibility(Notification.VISIBILITY_PRIVATE)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true);
+    if (mic && started > 0) b.setWhen(started).setUsesChronometer(true);
+    if (Build.VERSION.SDK_INT >= 31)
+      b.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE);
+    if (mic && !probe)
+      b.addAction(new Notification.Action.Builder(null, "标记重点", action("mark")).build());
+    return b.addAction(
+            new Notification.Action.Builder(
+                    null, mic ? "完成录音" : "停止处理", action(mic ? "stop" : "cancel"))
+                .build())
+        .build();
+  }
+
+  private void refresh() {
+    try {
+      getSystemService(NotificationManager.class).notify(8, notice(true));
+    } catch (RuntimeException ignored) {
+    } // Notification access can change while recording.
+  }
+
   private void foreground(boolean mic) {
     NotificationManager nm = getSystemService(NotificationManager.class);
     NotificationChannel ch =
         new NotificationChannel("audio", "录音与处理", NotificationManager.IMPORTANCE_LOW);
     ch.setSound(null, null);
     nm.createNotificationChannel(ch);
-    PendingIntent open =
-        PendingIntent.getActivity(
-            this, 0, new Intent(this, Main.class), PendingIntent.FLAG_IMMUTABLE);
-    PendingIntent end =
-        PendingIntent.getService(
-            this,
-            mic ? 1 : 2,
-            new Intent(this, Job.class).setAction(mic ? "stop" : "cancel"),
-            PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-    Notification n =
-        new Notification.Builder(this, "audio")
-            .setSmallIcon(R.drawable.notice)
-            .setContentIntent(open)
-            .setContentTitle(mic ? "净声正在录音" : "正在本机处理音频")
-            .setContentText(mic ? "打开查看音量和状态" : "原始文件单独保存")
-            .setOngoing(true)
-            .addAction(new Notification.Action.Builder(null, mic ? "完成录音" : "停止处理", end).build())
-            .build();
+    Notification n = notice(mic);
     if (Build.VERSION.SDK_INT >= 29) {
       int type =
           mic
@@ -115,20 +159,35 @@ public final class Job extends Service {
   @Override
   public int onStartCommand(Intent i, int flags, int id) {
     String act = i == null ? "" : i.getAction();
-    if ("stop".equals(act) || "cancel".equals(act)) {
+    if ("stop".equals(act) || "cancel".equals(act) || "mark".equals(act)) {
+      if (mode == 0) {
+        stopSelf(id);
+        return START_NOT_STICKY;
+      }
+      if (i.getLongExtra("run", -1) != run) return START_NOT_STICKY;
+      if ("mark".equals(act)) mark();
       if (mode == 1 && "stop".equals(act)) stop = true;
       if (mode == 2 && "cancel".equals(act)) cancel = true;
-      if (mode == 0) stopSelf();
+
       return START_NOT_STICKY;
     }
     if (mode != 0) return START_NOT_STICKY;
-    boolean mic = "record".equals(act);
-    saveOnly = mic && getSharedPreferences("prefs", 0).getBoolean("saveOnly", false);
+    if (i == null) {
+      stopSelf(id);
+      return START_NOT_STICKY;
+    }
+    run = SystemClock.elapsedRealtimeNanos();
+    probe = "probe".equals(act);
+    boolean mic = "record".equals(act) || probe;
+    pendingMarks.clear();
+    remaining = started = marks = warnings = 0;
+    eventFailure = false;
+    saveOnly = mic && (probe || getSharedPreferences("prefs", 0).getBoolean("saveOnly", true));
     cancel = stop = false;
     alarm = level = progress = 0;
     elapsed = 0;
     status = mic ? "正在打开麦克风" : "准备文件";
-    message = "";
+    message = latest = "";
     try {
       foreground(mic);
     } catch (Exception e) {
@@ -163,9 +222,14 @@ public final class Job extends Service {
         if (!src.isFile()) throw new IOException("找不到原声");
       } else if (!dir.mkdir()) throw new IOException("录音目录创建失败，请重试");
       if (mic) {
+        if (probe) new File(dir, "probe").createNewFile();
         capture(dir);
         if (saveOnly) {
-          message = "原声已保存，可在试听页生成增强版";
+          message =
+              probe
+                  ? (warnings > 0 ? "试录有收音提醒，请回听人声是否清楚" : "试录完成，请回听确认每个字都听得清")
+                  : "原声已保存，可立即再录或稍后增强";
+          if (eventFailure) message += " · 标记未完整保存";
           return;
         }
         mode = 2;
@@ -266,7 +330,12 @@ public final class Job extends Service {
       new File(dir, "import.tmp").delete();
       new File(dir, "decode.tmp").delete();
       if (src.isFile()) latest = dir.getName();
-      else dir.delete();
+      else if (!new File(dir, "capture.part").exists()
+          || new File(dir, "capture.part").length() <= 45) {
+        File[] files = dir.listFiles();
+        if (files != null) for (File f : files) if (!f.getName().endsWith(".wav")) f.delete();
+        dir.delete();
+      }
       new Handler(Looper.getMainLooper())
           .post(
               () -> {
@@ -324,12 +393,19 @@ public final class Job extends Service {
 
   private void capture(File dir) throws Exception {
     File part = new File(dir, "capture.part"), dest = new File(dir, variants[0]);
-    if (dir.getUsableSpace() < 48 * 1024 * 1024) throw new IOException("存储空间不足");
+    if (dir.getUsableSpace() < Session.MIN_FREE) throw new IOException("可用空间不足 48 MiB，请先清理空间");
+    File unfinished = new File(dir, "unfinished");
+    unfinished.createNewFile();
     AudioRecord r = open();
     int sr = r.getSampleRate();
     Monitor meter = new Monitor();
     long lastAlert = -20000, checkAt = sr, nextSync = sr * 10L;
+    long lastNotice = -2000, free = dir.getUsableSpace();
+    int shownAlarm = -1, shownMarks = -1, shownWarnings = -1;
+    boolean low = false;
+    started = System.currentTimeMillis();
     try (Wav.Writer w = new Wav.Writer(part, sr);
+        Session events = new Session(dir);
         PrintWriter log = new PrintWriter(new File(dir, "capture.csv"), "UTF-8")) {
       log.println("ms,dbfs,peak,near_limit_fraction,flag,sample_rate,android_source");
       byte[] b = new byte[sr / 5];
@@ -339,32 +415,45 @@ public final class Job extends Service {
         if (n < 0 || n == 0 && ++zeros >= 10) throw new IOException("录音中断，请检查麦克风");
         if (n == 0) continue;
         zeros = 0;
+        if (probe) n = (int) Math.min(n, sr * 10L - w.bytes);
         w.put(b, n);
-        double sum = 0;
-        int peak = 0, clip = 0;
-        for (int j = 0; j < n; j += 2) {
-          int v = Math.abs((int) (short) ((b[j] & 255) | (b[j + 1] << 8)));
-          sum += v * (double) v;
-          peak = Math.max(peak, v);
-          if (v >= 32735) clip++;
-        }
-        double rms = Math.sqrt(sum / (n / 2)) / 32768., db = 20 * Math.log10(rms + 1e-8);
-        level = Math.max(0, (int) (100 + db * 1.7));
         elapsed = w.bytes * 500 / sr;
         boolean muted = false;
         if (Build.VERSION.SDK_INT >= 29) {
           AudioRecordingConfiguration cfg = r.getActiveRecordingConfiguration();
           muted = cfg != null && cfg.isClientSilenced();
         }
-        alarm = meter.accept(b, n, sr, rms, peak, clip, muted);
+        alarm = meter.accept(b, n, sr, muted);
+        double db = 20 * Math.log10(meter.rms + 1e-8);
+        int peak = meter.peak, clip = meter.clip;
+        level = Math.max(0, (int) (100 + db * 1.7));
+        flushMarks(events);
+        if (events.warn(elapsed, alarm)) warnings++;
+        eventFailure = events.failed;
+        remaining =
+            Math.min(Session.LIMIT - elapsed, Math.max(0, free - Session.RESERVE) * 500 / sr);
+        if (shownMarks != marks
+            || low != (remaining < 120000)
+            || ((alarm != shownAlarm || shownWarnings != warnings)
+                && elapsed - lastNotice >= 1000)) {
+          refresh();
+          shownAlarm = alarm;
+          shownWarnings = warnings;
+          shownMarks = marks;
+          lastNotice = elapsed;
+          low = remaining < 120000;
+        }
         boolean warn = alarm != 0;
         status = warn ? Monitor.TEXT[alarm] : "正在采集  ·  " + sr / 1000. + " kHz";
         if (warn
             && elapsed - lastAlert > 20000
             && getSharedPreferences("prefs", 0).getBoolean("buzz", false)) {
           lastAlert = elapsed;
-          getSystemService(Vibrator.class)
-              .vibrate(VibrationEffect.createOneShot(130, VibrationEffect.DEFAULT_AMPLITUDE));
+          try {
+            getSystemService(Vibrator.class)
+                .vibrate(VibrationEffect.createOneShot(130, VibrationEffect.DEFAULT_AMPLITUDE));
+          } catch (RuntimeException ignored) {
+          }
         }
         log.printf(
             Locale.US,
@@ -384,10 +473,13 @@ public final class Job extends Service {
           }
           log.flush();
           checkAt = w.bytes + sr * 2;
-          if (dir.getUsableSpace() < 32 * 1024 * 1024 || elapsed >= 3 * 3600000L)
+          free = dir.getUsableSpace();
+          if (free < Session.RESERVE || elapsed >= Session.LIMIT)
             throw new IOException("达到空间或单段三小时上限");
         }
+        if (probe && elapsed >= 5000) break;
       }
+      flushMarks(events);
       if (w.bytes == 0) throw new IOException("录音太短");
     } finally {
       try {
@@ -400,5 +492,11 @@ public final class Job extends Service {
         commit(part, dest);
       }
     }
+    unfinished.delete();
+  }
+
+  static void flushMarks(Session events) {
+    for (Long ms; (ms = pendingMarks.poll()) != null; ) if (events.write(ms, Session.MARK)) marks++;
+    eventFailure = events.failed;
   }
 }

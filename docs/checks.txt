@@ -4,3 +4,6 @@ PASS  silence, persistent line, overload and mute monitor
 PASS  FFT | 6 source rates | 8 boundary lengths | PCM/AI silence | original | salvage | alias | cancel | truncation
 PASS  stereo cancellation, silent and clipped channel, normal mixing, protection transitions
 PASS  DSP independence, invalid model, cancellation, two-stage vs desktop byte equivalence
+assets/demo.wav,1.0000,2000,4,42,78
+lab/speech.wav,1.0000,-1,0,0,78
+PASS  cue timing | alert grouping | malformed journal | interrupted recording | no overwrite | space | clean speech

@@ -29,8 +29,8 @@ if [[ -z "${CLEARREC_KEY:-}" ]];then
       -storepass:env CLEARREC_PASS -keypass:env CLEARREC_PASS -dname "CN=ClearRec local test" -noprompt
   fi
 fi
-"$tools/apksigner" sign --ks "$key" --ks-pass env:CLEARREC_PASS --out build/ClearRec-0.3.0-alpha.apk "$out/aligned.apk"
-apk=build/ClearRec-0.3.0-alpha.apk
+"$tools/apksigner" sign --ks "$key" --ks-pass env:CLEARREC_PASS --out build/ClearRec-0.4.0-alpha.apk "$out/aligned.apk"
+apk=build/ClearRec-0.4.0-alpha.apk
 "$tools/apksigner" verify --verbose --print-certs "$apk"
 "$tools/aapt" dump permissions "$apk" |tee build/permissions.txt
 if grep -q INTERNET build/permissions.txt;then exit 1;fi

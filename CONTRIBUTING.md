@@ -6,7 +6,7 @@
 
 ## 开发者
 
-1. 安装 README 中的开发依赖并运行 `bash lab/test.sh`。
+1. 安装[开发依赖](docs/BUILD.md)并运行 `bash lab/test.sh`。
 2. 修改音频算法时，同时检查原声保存、尾帧长度、静音、取消和故障降级。提交改动时说明对干净录音有什么副作用。
 3. 使用 `python lab/bench.py --compiled` 复测。调整过参数的样本归入开发集。性能和准确性结论请使用新的语句和设备复核，公开展示失败案例。
 4. 运行 `bash build.sh` 和 `python lab/check_apk.py`。提交前检查差异，禁止提交签名库、口令、私有录音和未经许可的测试数据。

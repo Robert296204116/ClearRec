@@ -9,7 +9,7 @@ from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
 TOOLS = Path(os.environ["ANDROID_HOME"]) / "build-tools/35.0.0"
-apk = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "build/ClearRec-0.3.0-alpha.apk"
+apk = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "build/ClearRec-0.4.0-alpha.apk"
 required = {
     "RECORD_AUDIO", "FOREGROUND_SERVICE", "FOREGROUND_SERVICE_MICROPHONE",
     "FOREGROUND_SERVICE_MEDIA_PROCESSING", "FOREGROUND_SERVICE_DATA_SYNC",
