@@ -1,0 +1,58 @@
+name: Publish verified ClearRec 0.3.0 alpha
+on:
+  push:
+    branches: ["release/0.3.0-alpha"]
+    paths: [".github/workflows/publish-alpha.yml"]
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'Robert296204116/ClearRec'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Assemble the signed APK from GitHub blobs and verify its digest
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk=ClearRec-0.3.0-alpha.apk
+          for sha in 2b2e83d7738f3c352c8e1859d2e89538d029d4ec ae8bb316be4ebafebec2de0156bfde8c1a4343a2 d028762560bcc1d5c29a48e7d9a8ddd2f514ac12
+          do
+            gh api -H "Accept: application/vnd.github.raw+json" "repos/$GH_REPO/git/blobs/$sha" > "$sha.part"
+            test "$(git hash-object "$sha.part")" = "$sha"
+            cat "$sha.part" >> "$apk"
+          done
+          echo "c38c58e045c487a25b86e38ca1963cf455d9322022116c5dd8516ecb33ca93e9  $apk" > SHA256SUMS.txt
+          sha256sum -c SHA256SUMS.txt
+          unzip -tq "$apk"
+      - name: Publish the prerelease for the tested source revision
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > notes.md <<'NOTES'
+          **Android 8.0+ · 离线测试版 · 无联网权限**
+
+          下载下方的 APK，安装后点「试听示例 → 生成对比」。示例有持续高音，请先调低音量。
+
+          - 可选录完只存原声，稍后再处理。
+          - 先保存滤波版，再生成 AI 人声。中断时可保留已完成的文件。
+          - 持续强声和限幅保护，PCM16 双声道反相检查。
+
+          新的测试签名和应用 ID 可与 0.2 共存。旧录音需从旧版导出，无需卸载旧版。
+          未经实体屏蔽盒验证，不能保证恢复丢失的谈话。重要内容请核对原声。
+
+          [实验结果](https://github.com/Robert296204116/ClearRec/blob/56d79aedf6a9eb326eae6243b24e6d950ab71fb1/docs/COMPARISON.md) · [校验与签名](https://github.com/Robert296204116/ClearRec/blob/56d79aedf6a9eb326eae6243b24e6d950ab71fb1/docs/BUILD.md)
+          NOTES
+          gh release create v0.3.0-alpha --target 56d79aedf6a9eb326eae6243b24e6d950ab71fb1 --prerelease --title 'ClearRec 0.3.0-alpha · 净声录音' --notes-file notes.md ClearRec-0.3.0-alpha.apk SHA256SUMS.txt
+      - name: Download and verify both public release files
+        run: |
+          set -euo pipefail
+          mkdir downloaded
+          gh release download v0.3.0-alpha --dir downloaded
+          cmp SHA256SUMS.txt downloaded/SHA256SUMS.txt
+          cd downloaded
+          sha256sum -c SHA256SUMS.txt
+          gh release view v0.3.0-alpha --json url,isDraft,isPrerelease,assets --jq '{url,isDraft,isPrerelease,files:[.assets[]|{name,size,url,digest}]}'
