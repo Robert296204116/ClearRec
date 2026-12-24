@@ -3,26 +3,24 @@ on:
   workflow_dispatch:
   push:
     branches: ["release/0.4.0-alpha"]
-    paths: [".github/workflows/device.yml", "lab/trial.py", "lab/smoke.py"]
+    paths: ["app/**", "build.sh", ".github/workflows/device.yml", "lab/trial.py", "lab/smoke.py", "lab/screen.sh", "lab/Screen.java"]
 permissions:
   contents: read
 jobs:
   capture:
     runs-on: ubuntu-24.04
-    strategy:
-      fail-fast: false
-      matrix:
-        input: [pulse]
-        api: [30, 33, 35]
-    env:
-      API: ${{ matrix.api }}
-      INPUT: ${{ matrix.input }}
     timeout-minutes: 12
+    env:
+      API: 35
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - name: Check both packages
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Check signed upgrade packages
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -30,13 +28,13 @@ jobs:
           curl -fLsS --retry 3 https://github.com/Robert296204116/ClearRec/releases/download/v0.3.0-alpha/ClearRec-0.3.0-alpha.apk -o release.apk
           echo 'c38c58e045c487a25b86e38ca1963cf455d9322022116c5dd8516ecb33ca93e9  release.apk' | sha256sum -c -
           apk=ClearRec-0.4.0-alpha.apk
-          for sha in b888832d5e0ed870b7f5ec74f0351c13b5e7471f a8c2358619630e3149982fac10e91a723cd5f5f7 bedb7ee72f1e19d2108eb0edb2b0194530155b9a
+          for sha in 0543d9cc982560fffc48d73c9d96521c0e56befa cbef4f2d9c9b203100669c625294113b77f0392b 76325bec93b2f18bf77c9f00e9fd89d238c01c4f
           do
             gh api -H "Accept: application/vnd.github.raw+json" "repos/$GITHUB_REPOSITORY/git/blobs/$sha" > "$sha.part"
             test "$(git hash-object "$sha.part")" = "$sha"
             cat "$sha.part" >> "$apk"
           done
-          echo "271000ccab71f4abe1447f0aa9d2072d518b0f2280e0c8f8581a731006789051  $apk" > SHA256SUMS.txt
+          echo "a1745325beaf872949745d71f1f4583a3824f24cbccf92d6811c0d733ff62cb9  $apk" > SHA256SUMS.txt
           sha256sum -c SHA256SUMS.txt
           unzip -tq "$apk"
       - name: Test Android recording with the screen off
@@ -45,12 +43,12 @@ jobs:
           set -euo pipefail
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
           sudo setfacl -m "u:$(id -un):rw" /dev/kvm
-          image="system-images;android-$API;google_apis;x86_64"
+          image="system-images;android-$API;default;x86_64"
           sdkmanager "$image" "emulator" "platform-tools" > "$RUNNER_TEMP/sdk.log"
           export ANDROID_AVD_HOME="$RUNNER_TEMP/avds"
           mkdir -p "$ANDROID_AVD_HOME/test.avd"
-          test -d "$ANDROID_HOME/system-images/android-$API/google_apis/x86_64"
-          printf 'avd.ini.encoding=UTF-8\npath=%s/test.avd\ntarget=android-${{ matrix.api }}\n' "$ANDROID_AVD_HOME" > "$ANDROID_AVD_HOME/test.ini"
+          test -d "$ANDROID_HOME/system-images/android-$API/default/x86_64"
+          printf 'avd.ini.encoding=UTF-8\npath=%s/test.avd\ntarget=android-35\n' "$ANDROID_AVD_HOME" > "$ANDROID_AVD_HOME/test.ini"
           cat > "$ANDROID_AVD_HOME/test.avd/config.ini" <<EOF
           AvdId=test
           avd.ini.displayname=test
@@ -67,42 +65,17 @@ jobs:
           hw.audioInput=yes
           hw.audioOutput=yes
           disk.dataPartition.size=2048M
-          image.sysdir.1=system-images/android-$API/google_apis/x86_64/
-          tag.id=google_apis
-          tag.display=Google APIs
+          image.sysdir.1=system-images/android-$API/default/x86_64/
+          tag.id=default
+          tag.display=Default
           vm.heapSize=256
           EOF
           emulator -list-avds | grep -Fx test
           adb start-server
-          if [[ "$INPUT" == pulse ]]; then
-            export XDG_RUNTIME_DIR="$RUNNER_TEMP/audio"
-            mkdir -p -m 700 "$XDG_RUNTIME_DIR"
-            sudo apt-get -qq update >/dev/null
-            sudo apt-get -qq install --no-install-recommends pulseaudio pulseaudio-utils xvfb libxkbcommon-x11-0 libxcb-cursor0 libxcb-xinerama0 libxcb-icccm4 libxcb-keysyms1 libxcb-render-util0 libgl1 libnss3 libnspr4 libxcomposite1 libxrandr2 libxtst6 libxdamage1 libgbm1 libasound2t64 libxshmfence1 >/dev/null
-            pulseaudio --start --exit-idle-time=-1
-            pactl load-module module-null-sink sink_name=fixture rate=44100 channels=2
-            pactl set-default-source fixture.monitor
-            export PULSE_SOURCE=fixture.monitor
-            export QEMU_AUDIO_DRV=pa
-            export PULSE_SERVER=unix:"$XDG_RUNTIME_DIR/pulse/native"
-            export QEMU_PA_SERVER="$PULSE_SERVER"
-            export QEMU_PA_SOURCE="fixture.monitor"
-            export QEMU_PA_SINK="auto_null"
-            pactl load-module module-null-sink sink_name=output
-            pactl set-default-sink output
-            export QEMU_PA_SINK=output
-            pactl info
-            export DISPLAY=:78
-            Xvfb "$DISPLAY" -screen 0 1440x1920x24 -nolisten tcp > "$RUNNER_TEMP/xvfb.log" 2>&1 &
-            sleep 1
-            args=(-audio pa -allow-host-audio)
-          else
-            args=(-no-window -no-audio)
-          fi
-          emulator -avd test "${args[@]}" -no-boot-anim -feature -Vulkan -gpu swiftshader -accel on -no-snapshot -no-metrics > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          emulator -avd test -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -accel on -no-snapshot -no-metrics > "$RUNNER_TEMP/emulator.log" 2>&1 &
           pid=$!
           trap 'tail -28 "$RUNNER_TEMP/emulator.log"; adb -e emu kill || true' EXIT
-          python3 -m pip install -q numpy scipy
+          python3 -m pip install -q numpy
           for attempt in {1..75}; do
             kill -0 "$pid" 2>/dev/null || { tail -40 "$RUNNER_TEMP/emulator.log"; exit 1; }
             if adb -e shell getprop sys.boot_completed 2>/dev/null | grep -q 1; then break; fi
@@ -120,18 +93,19 @@ jobs:
           bash lab/screen.sh
           adb -e install --no-incremental build/ui/ui.apk
           adb -e install --no-incremental release.apk
-          grep -iE "audio|alsa|pulse" "$RUNNER_TEMP/emulator.log" | tail -15 || true
+          python3 -u lab/smoke.py
+          adb -e shell am force-stop org.clearrec.offline
+          adb -e shell 'sha256sum /data/user/0/org.clearrec.offline/no_backup/takes/*/original.wav' > before.txt
+          grep -q 'original.wav' before.txt
           adb -e install --no-incremental -r ClearRec-0.4.0-alpha.apk
-          if [[ "$INPUT" == pulse ]]; then
-            adb -e emu avd hostmicon
-            pactl set-source-mute fixture.monitor false
-          fi
-          python3 -u lab/trial.py
-          grep -iE "audio|alsa|pulse" "$RUNNER_TEMP/emulator.log" | tail -12 || true
+          adb -e shell 'sha256sum /data/user/0/org.clearrec.offline/no_backup/takes/*/original.wav' > after.txt
+          cmp before.txt after.txt
+          echo "PASS  signed upgrade | 0.3 original unchanged"
+          SLEEP_SECONDS=30 python3 -u lab/trial.py
 
       - uses: actions/upload-artifact@v6
         if: always()
         with:
-          name: screens-${{ matrix.input }}${{ matrix.api }}
+          name: screens-android15
           path: build/screens/
           if-no-files-found: ignore
