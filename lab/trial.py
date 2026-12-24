@@ -57,11 +57,16 @@ if __name__=='__main__':
     assert shell('getprop','ro.boot.qemu')=='1' or shell('getprop','ro.kernel.qemu')=='1'
     shell('pm','grant',PACKAGE,'android.permission.RECORD_AUDIO')
     launch()
-    tap("●   开始录音")
+    if os.environ['INPUT']=='pulse':
+        stream=subprocess.Popen(['bash','-c','while true; do paplay -d fixture lab/speech.wav; done'])
+    else:
+        stream=mic()
     time.sleep(1)
-    stream=mic()
+    tap("●   开始录音")
     time.sleep(4)
-    print('rpc',stream.done(),stream.exception() if stream.done() else 'active')
+    if os.environ['INPUT']=='pulse':
+        print(subprocess.getoutput('pactl list short sources; pactl list short source-outputs'))
+    else: print('rpc',stream.done(),stream.exception() if stream.done() else 'active')
     print('take',latest())
     shell('input','keyevent','3')
     time.sleep(3)
@@ -72,5 +77,6 @@ if __name__=='__main__':
     launch()
     tap("■   完成录音",20)
     time.sleep(2)
-    stream.cancel()
+    if os.environ['INPUT']=='pulse':stream.terminate()
+    else:stream.cancel()
     verify(latest()+'/original.wav')
